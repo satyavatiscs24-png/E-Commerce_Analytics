@@ -28,7 +28,7 @@ _raw_origins = os.environ.get(
     "http://localhost:5173,http://127.0.0.1:5173",
 )
 allowed_origins = [o.strip().rstrip("/") for o in _raw_origins.split(",") if o.strip()]
-allowed_origin_regex = os.environ.get("ALLOWED_ORIGIN_REGEX", r"https://.*\.vercel\.app").strip() or None
+allowed_origin_regex = os.environ.get("ALLOWED_ORIGIN_REGEX", "").strip() or None
 
 app.add_middleware(
     CORSMiddleware,

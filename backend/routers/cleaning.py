@@ -1,14 +1,40 @@
 import csv
 import io
-import json
+import os
+import secrets
 from datetime import datetime
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from backend.db import get_connection, query_all, query_one, _lock
 
 router = APIRouter(prefix="/api/cleaning", tags=["cleaning"])
+
+
+def _is_readonly() -> bool:
+    return os.environ.get("STUDIO_READONLY", "false").strip().lower() in ("1", "true", "yes")
+
+
+def _get_studio_key() -> str:
+    return os.environ.get("STUDIO_API_KEY", "").strip()
+
+
+def require_cleaning_write_access(
+    x_studio_key: Optional[str] = Header(None, alias="X-Studio-Key"),
+):
+    if _is_readonly():
+        raise HTTPException(
+            status_code=403,
+            detail="Cleaning Studio is in read-only demonstration mode (STUDIO_READONLY=true).",
+        )
+    expected = _get_studio_key()
+    if expected:
+        if not x_studio_key or not secrets.compare_digest(x_studio_key, expected):
+            raise HTTPException(
+                status_code=401,
+                detail="Unauthorized: valid X-Studio-Key header required for Cleaning Studio edits.",
+            )
 
 _cleaning_initialized = False
 
@@ -147,6 +173,10 @@ def get_cleaning_overview(sample_size: int = Query(10, ge=5, le=20)):
         "log": _get_log(),
         "applied_steps": sorted(list({r["step"] for r in _get_log()})),
         "last_action_preview": None,
+        "security": {
+            "readonly": _is_readonly(),
+            "auth_required": bool(_get_studio_key()),
+        },
     }
 
 
@@ -155,7 +185,7 @@ class MissingActionReq(BaseModel):
     strategy: str  # keep, drop_rows, fill_mean, fill_median, fill_mode
 
 
-@router.post("/missing")
+@router.post("/missing", dependencies=[Depends(require_cleaning_write_access)])
 def handle_missing(req: MissingActionReq):
     _ensure_working_table()
     if req.column not in ALL_COLUMNS:
@@ -248,7 +278,7 @@ class DuplicateRemoveReq(BaseModel):
     criteria: str = "exact_row"
 
 
-@router.post("/duplicates/remove")
+@router.post("/duplicates/remove", dependencies=[Depends(require_cleaning_write_access)])
 def remove_duplicates(req: DuplicateRemoveReq):
     _ensure_working_table()
     if req.criteria == "user_product_date":
@@ -353,7 +383,7 @@ class InvalidActionReq(BaseModel):
     tolerance: float = 1.0
 
 
-@router.post("/invalid/handle")
+@router.post("/invalid/handle", dependencies=[Depends(require_cleaning_write_access)])
 def handle_invalid(req: InvalidActionReq):
     _ensure_working_table()
     cnt = query_one("""
@@ -449,7 +479,7 @@ class OutlierActionReq(BaseModel):
     action: str = "keep"  # keep | exclude
 
 
-@router.post("/outliers/handle")
+@router.post("/outliers/handle", dependencies=[Depends(require_cleaning_write_access)])
 def handle_outliers(req: OutlierActionReq):
     _ensure_working_table()
     if req.column not in NUMERIC_COLS:
@@ -520,7 +550,7 @@ def get_transformations_preview():
     }
 
 
-@router.post("/transformations/apply")
+@router.post("/transformations/apply", dependencies=[Depends(require_cleaning_write_access)])
 def apply_transformations():
     _ensure_working_table()
     work_dim = _get_dimensions("cleaning_working")
@@ -559,7 +589,7 @@ def apply_transformations():
     return {"added_columns": added, "details": details}
 
 
-@router.post("/reset")
+@router.post("/reset", dependencies=[Depends(require_cleaning_write_access)])
 def reset_cleaning():
     global _cleaning_initialized
     con = get_connection()

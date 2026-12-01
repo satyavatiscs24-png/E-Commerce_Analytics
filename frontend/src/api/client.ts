@@ -34,14 +34,20 @@ export async function apiGet<T>(path: string, filters?: Partial<GlobalFilterStat
   return res.json();
 }
 
-export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+export async function apiPost<T>(path: string, body: unknown, extraHeaders?: Record<string, string>): Promise<T> {
   const res = await fetch(apiUrl(path), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(extraHeaders || {}) },
     body: JSON.stringify(body),
   });
   if (!res.ok) {
     const text = await res.text();
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed?.detail) throw new Error(String(parsed.detail));
+    } catch {
+      // fall through to generic error
+    }
     throw new Error(`API ${res.status}: ${text || res.statusText}`);
   }
   return res.json();

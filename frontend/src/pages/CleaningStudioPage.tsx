@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  RotateCcw, Download, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Loader2
+  RotateCcw, Download, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Loader2, Lock
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend
@@ -36,6 +36,8 @@ export const CleaningStudioPage: React.FC = () => {
   const [overview, setOverview] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [studioKey, setStudioKey] = useState<string>('');
   const [busy, setBusy] = useState(false);
 
   // Step-specific state
@@ -83,18 +85,26 @@ export const CleaningStudioPage: React.FC = () => {
     }
   }, [activeStep, dupCriteria, priceTol, outlierCol]);
 
+  const postStudio = (path: string, body: unknown) =>
+    apiPost<any>(path, body, studioKey ? { 'X-Studio-Key': studioKey } : undefined);
+
   const runAction = async (fn: () => Promise<any>) => {
     setBusy(true);
     setActionMsg(null);
+    setErrMsg(null);
     try {
       const res = await fn();
       setActionMsg(res.details || res.explanation || res.message || 'Operation applied.');
       await refreshOverview(sampleSize);
+    } catch (e: any) {
+      setErrMsg(e?.message || 'Operation failed.');
     } finally {
       setBusy(false);
     }
   };
 
+  const isReadonly = Boolean(overview?.security?.readonly);
+  const authRequired = Boolean(overview?.security?.auth_required);
   const applied = new Set<string>(overview?.applied_steps || []);
 
   return (
@@ -118,10 +128,26 @@ export const CleaningStudioPage: React.FC = () => {
             <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Cleaned / Retained</span>
           </div>
 
+          {isReadonly && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+              <Lock className="w-3.5 h-3.5" /> Read-Only Demo Mode
+            </span>
+          )}
+
+          {!isReadonly && authRequired && (
+            <input
+              type="password"
+              value={studioKey}
+              onChange={(e) => setStudioKey(e.target.value)}
+              placeholder="Enter Studio Key to edit"
+              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl w-44 focus:outline-none focus:ring-2 focus:ring-[#FF9900]/40"
+            />
+          )}
+
           <button
-            disabled={busy}
-            onClick={() => runAction(() => apiPost('/api/cleaning/reset', {}))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700"
+            disabled={busy || isReadonly}
+            onClick={() => runAction(() => postStudio('/api/cleaning/reset', {}))}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 disabled:opacity-45"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset Working Copy
@@ -161,6 +187,13 @@ export const CleaningStudioPage: React.FC = () => {
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-4 py-3 text-xs font-medium flex items-center justify-between">
           <span>{actionMsg}</span>
           <button onClick={() => setActionMsg(null)} className="text-emerald-600 font-bold">✕</button>
+        </div>
+      )}
+
+      {errMsg && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-3 text-xs font-medium flex items-center justify-between">
+          <span>{errMsg}</span>
+          <button onClick={() => setErrMsg(null)} className="text-rose-600 font-bold">✕</button>
         </div>
       )}
 
@@ -269,7 +302,7 @@ export const CleaningStudioPage: React.FC = () => {
                   </select>
                   <button
                     disabled={busy}
-                    onClick={() => runAction(() => apiPost('/api/cleaning/missing', { column: missCol, strategy: missStrategy }))}
+                    onClick={() => runAction(() => postStudio('/api/cleaning/missing', { column: missCol, strategy: missStrategy }))}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#FF9900] text-[#0F172A] hover:bg-amber-400"
                   >
                     <Play className="w-3.5 h-3.5" /> Apply Operation
@@ -308,7 +341,7 @@ export const CleaningStudioPage: React.FC = () => {
                   </select>
                   <button
                     disabled={busy}
-                    onClick={() => runAction(() => apiPost('/api/cleaning/duplicates/remove', { criteria: dupCriteria }))}
+                    onClick={() => runAction(() => postStudio('/api/cleaning/duplicates/remove', { criteria: dupCriteria }))}
                     className="px-4 py-2 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700"
                   >
                     Remove Duplicates
@@ -423,7 +456,7 @@ export const CleaningStudioPage: React.FC = () => {
                     />
                     <button
                       disabled={busy}
-                      onClick={() => runAction(() => apiPost('/api/cleaning/invalid/handle', { action: 'recalculate_final_price', tolerance: priceTol }))}
+                      onClick={() => runAction(() => postStudio('/api/cleaning/invalid/handle', { action: 'recalculate_final_price', tolerance: priceTol }))}
                       className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#FF9900] text-[#0F172A] hover:bg-amber-400"
                     >
                       Standardize final_price
@@ -496,14 +529,14 @@ export const CleaningStudioPage: React.FC = () => {
                   </select>
                   <button
                     disabled={busy}
-                    onClick={() => runAction(() => apiPost('/api/cleaning/outliers/handle', { column: outlierCol, action: 'keep' }))}
+                    onClick={() => runAction(() => postStudio('/api/cleaning/outliers/handle', { column: outlierCol, action: 'keep' }))}
                     className="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 hover:bg-slate-50"
                   >
                     Keep Outliers
                   </button>
                   <button
                     disabled={busy}
-                    onClick={() => runAction(() => apiPost('/api/cleaning/outliers/handle', { column: outlierCol, action: 'exclude' }))}
+                    onClick={() => runAction(() => postStudio('/api/cleaning/outliers/handle', { column: outlierCol, action: 'exclude' }))}
                     className="px-3 py-2 text-xs font-semibold rounded-lg bg-amber-500 text-[#0F172A] hover:bg-amber-400"
                   >
                     Exclude Outliers
@@ -553,7 +586,7 @@ export const CleaningStudioPage: React.FC = () => {
                 </div>
                 <button
                   disabled={busy}
-                  onClick={() => runAction(() => apiPost('/api/cleaning/transformations/apply', {}))}
+                  onClick={() => runAction(() => postStudio('/api/cleaning/transformations/apply', {}))}
                   className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#FF9900] text-[#0F172A] hover:bg-amber-400"
                 >
                   Apply All Transformations to Working Copy
