@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
-  RotateCcw, Download, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Loader2, Lock
+  RotateCcw, Download, CheckCircle2, AlertTriangle, Sparkles, ArrowRight, Play, Loader2, Lock, LogIn, LogOut, ShieldCheck
 } from 'lucide-react';
+import type { Session } from '@supabase/supabase-js';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend
 } from 'recharts';
 import { apiGet, apiPost, apiUrl, formatNumber } from '../api/client';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 type StudioStep =
   | 'raw'
@@ -37,7 +39,10 @@ export const CleaningStudioPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [studioKey, setStudioKey] = useState<string>('');
+  const [session, setSession] = useState<Session | null>(null);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Step-specific state
@@ -72,6 +77,51 @@ export const CleaningStudioPage: React.FC = () => {
   }, [sampleSize]);
 
   useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+    });
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  const handleSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+    setAuthBusy(true);
+    setErrMsg(null);
+    setActionMsg(null);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: loginEmail.trim(),
+        password: loginPassword,
+      });
+      if (error) {
+        setErrMsg(error.message);
+      } else {
+        setLoginPassword('');
+        setActionMsg('Signed in via Supabase Auth. Backend will verify admin authorization on write operations.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (!supabase) return;
+    setAuthBusy(true);
+    setErrMsg(null);
+    try {
+      await supabase.auth.signOut();
+      setActionMsg('Signed out.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  useEffect(() => {
     if (activeStep === 'duplicates') {
       apiGet<any>('/api/cleaning/duplicates', undefined, { criteria: dupCriteria }).then(setDupData);
     } else if (activeStep === 'types') {
@@ -85,8 +135,14 @@ export const CleaningStudioPage: React.FC = () => {
     }
   }, [activeStep, dupCriteria, priceTol, outlierCol]);
 
-  const postStudio = (path: string, body: unknown) =>
-    apiPost<any>(path, body, studioKey ? { 'X-Studio-Key': studioKey } : undefined);
+  const postStudio = (path: string, body: unknown) => {
+    const token = session?.access_token;
+    return apiPost<any>(
+      path,
+      body,
+      token ? { Authorization: `Bearer ${token}` } : undefined
+    );
+  };
 
   const runAction = async (fn: () => Promise<any>) => {
     setBusy(true);
@@ -104,7 +160,6 @@ export const CleaningStudioPage: React.FC = () => {
   };
 
   const isReadonly = Boolean(overview?.security?.readonly);
-  const authRequired = Boolean(overview?.security?.auth_required);
   const applied = new Set<string>(overview?.applied_steps || []);
 
   return (
@@ -134,14 +189,19 @@ export const CleaningStudioPage: React.FC = () => {
             </span>
           )}
 
-          {!isReadonly && authRequired && (
-            <input
-              type="password"
-              value={studioKey}
-              onChange={(e) => setStudioKey(e.target.value)}
-              placeholder="Enter Studio Key to edit"
-              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl w-44 focus:outline-none focus:ring-2 focus:ring-[#FF9900]/40"
-            />
+          {!isReadonly && isSupabaseConfigured && session && (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-medium truncate max-w-[180px]">{session.user.email}</span>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={handleSignOut}
+                className="inline-flex items-center gap-1 font-semibold text-emerald-900 hover:underline ml-1"
+              >
+                <LogOut className="w-3 h-3" /> Sign Out
+              </button>
+            </div>
           )}
 
           <button
@@ -154,6 +214,48 @@ export const CleaningStudioPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Admin Sign-In Bar (when STUDIO_READONLY=false and signed out) */}
+      {!isReadonly && !session && (
+        <div className="bg-slate-900 text-white rounded-2xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs">
+            <p className="font-semibold text-[#FF9900]">Admin Authentication Required for Cleaning Studio Writes</p>
+            <p className="text-slate-300 mt-0.5">
+              {isSupabaseConfigured
+                ? 'Sign in with an authorized administrator account. FastAPI verifies your Supabase JWT on every write request.'
+                : 'Supabase client environment variables (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY) are not configured.'}
+            </p>
+          </div>
+          {isSupabaseConfigured && (
+            <form onSubmit={handleSignIn} className="flex flex-wrap items-center gap-2">
+              <input
+                type="email"
+                required
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                placeholder="Admin email"
+                className="px-3 py-1.5 text-xs bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#FF9900]/50"
+              />
+              <input
+                type="password"
+                required
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Password"
+                className="px-3 py-1.5 text-xs bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#FF9900]/50"
+              />
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#FF9900] text-[#0F172A] hover:bg-amber-400 disabled:opacity-50"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                {authBusy ? 'Signing in...' : 'Sign In'}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
 
       {/* Step-by-Step Pipeline Navigator */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-xs overflow-x-auto">
@@ -713,12 +815,13 @@ export const CleaningStudioPage: React.FC = () => {
                       <th className="px-3 py-2">Step</th>
                       <th className="px-3 py-2">Operation</th>
                       <th className="px-3 py-2">Rows Affected</th>
+                      <th className="px-3 py-2">Actor</th>
                       <th className="px-3 py-2">Details</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {overview.log.length === 0 ? (
-                      <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No operations logged yet. Use steps 2–7 above to apply cleaning or transformation steps.</td></tr>
+                      <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-400">No operations logged yet. Use steps 2–7 above to apply cleaning or transformation steps.</td></tr>
                     ) : overview.log.map((item: any) => (
                       <tr key={item.id}>
                         <td className="px-3 py-2 font-mono">{item.id}</td>
@@ -726,6 +829,7 @@ export const CleaningStudioPage: React.FC = () => {
                         <td className="px-3 py-2 font-semibold">{item.step}</td>
                         <td className="px-3 py-2">{item.operation}</td>
                         <td className="px-3 py-2 font-semibold">{formatNumber(item.rows_affected)}</td>
+                        <td className="px-3 py-2 font-mono text-slate-600">{item.actor_email || 'system'}</td>
                         <td className="px-3 py-2 text-slate-600">{item.details}</td>
                       </tr>
                     ))}

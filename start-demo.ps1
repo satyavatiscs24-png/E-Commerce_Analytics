@@ -1,7 +1,8 @@
 param(
     [string]$VercelOrigin = "",
     [bool]$ReadOnly = $true,
-    [string]$StudioKey = ""
+    [string]$SupabaseUrl = "",
+    [string]$AdminEmails = ""
 )
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -25,14 +26,16 @@ $env:ALLOWED_ORIGINS = ($origins -join ",")
 $env:ALLOWED_ORIGIN_REGEX = ""
 $env:DUCKDB_THREADS = "4"
 $env:STUDIO_READONLY = if ($ReadOnly) { "true" } else { "false" }
-$env:STUDIO_API_KEY = $StudioKey
+$env:SUPABASE_URL = $SupabaseUrl.Trim().TrimEnd("/")
+$env:ADMIN_EMAILS = $AdminEmails.Trim()
 
 Write-Host ""
 Write-Host "=== Amazon E-Commerce 1M Demo Backend ===" -ForegroundColor Cyan
 Write-Host "Bind Address     : http://127.0.0.1:8000 (localhost-only; tunnel required for public access)"
 Write-Host "ALLOWED_ORIGINS  : $($env:ALLOWED_ORIGINS)"
 Write-Host "STUDIO_READONLY  : $($env:STUDIO_READONLY)"
-Write-Host "STUDIO_API_KEY   : $(if ($StudioKey) { '<configured>' } else { '<not set>' })"
+Write-Host "SUPABASE_URL     : $(if ($env:SUPABASE_URL) { $env:SUPABASE_URL } else { '<not set - writes fail closed>' })"
+Write-Host "ADMIN_EMAILS     : $(if ($env:ADMIN_EMAILS) { '<configured>' } else { '<not set - writes fail closed>' })"
 Write-Host ""
 Write-Host "Next steps in a SECOND PowerShell terminal:" -ForegroundColor Yellow
 Write-Host "  1. Run: cloudflared tunnel --url http://127.0.0.1:8000"

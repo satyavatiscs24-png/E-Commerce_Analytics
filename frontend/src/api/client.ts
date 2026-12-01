@@ -42,13 +42,16 @@ export async function apiPost<T>(path: string, body: unknown, extraHeaders?: Rec
   });
   if (!res.ok) {
     const text = await res.text();
+    let message = `API ${res.status}: ${text || res.statusText}`;
     try {
       const parsed = JSON.parse(text);
-      if (parsed?.detail) throw new Error(String(parsed.detail));
+      if (parsed?.detail) {
+        message = String(parsed.detail);
+      }
     } catch {
-      // fall through to generic error
+      // keep fallback message when body is not JSON
     }
-    throw new Error(`API ${res.status}: ${text || res.statusText}`);
+    throw new Error(message);
   }
   return res.json();
 }
