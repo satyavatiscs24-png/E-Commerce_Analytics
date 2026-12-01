@@ -1,0 +1,31 @@
+# Large dataset & DuckDB database artifacts (must NOT be pushed to GitHub)
+data/*.csv
+data/*.parquet
+data/*.duckdb
+data/*.duckdb.*
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
