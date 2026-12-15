@@ -1,0 +1,11 @@
+.git
+.gitignore
+frontend
+data/*.csv
+data/*.duckdb*
+__pycache__
+*.pyc
+.env
+.env.*
+start.ps1
+start-demo.ps1

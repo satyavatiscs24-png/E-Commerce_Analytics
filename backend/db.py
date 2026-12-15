@@ -19,7 +19,18 @@ _con: Optional[duckdb.DuckDBPyConnection] = None
 def _ensure_csv_if_needed():
     if not os.path.exists(CSV_PATH) and CSV_DOWNLOAD_URL:
         os.makedirs(os.path.dirname(CSV_PATH), exist_ok=True)
-        urllib.request.urlretrieve(CSV_DOWNLOAD_URL, CSV_PATH)
+        tmp_path = f"{CSV_PATH}.tmp"
+        req = urllib.request.Request(
+            CSV_DOWNLOAD_URL,
+            headers={"User-Agent": "Amazon-Ecommerce-Analytics/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=180) as resp, open(tmp_path, "wb") as out:
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+        os.replace(tmp_path, CSV_PATH)
 
 
 def get_connection() -> duckdb.DuckDBPyConnection:
